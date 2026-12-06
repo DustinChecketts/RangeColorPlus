@@ -3,7 +3,17 @@ RANGECOLORPLUS = RANGECOLORPLUS or { r = 0.85, g = 0, b = 0, a = 1.0 }
 
 local function RestoreDefaultColor(button)
     if not button or not button.icon then return end
-    button.icon:SetVertexColor(60, 60, 60, 1)
+    local isUsable = C_ActionBar and C_ActionBar.IsUsableAction or IsUsableAction
+    if not isUsable or not button.action then return end
+    local usable, noMana = isUsable(button.action)
+    if issecretvalue and (issecretvalue(usable) or issecretvalue(noMana)) then return end
+    if usable then
+        button.icon:SetVertexColor(1, 1, 1, 1)
+    elseif noMana then
+        button.icon:SetVertexColor(0.5, 0.5, 1, 1)
+    else
+        button.icon:SetVertexColor(0.4, 0.4, 0.4, 1)
+    end
 end
 
 local function ApplyColor(button, outOfRange)
@@ -14,13 +24,15 @@ local function ApplyColor(button, outOfRange)
         button.icon:SetVertexColor(RANGECOLORPLUS.r, RANGECOLORPLUS.g, RANGECOLORPLUS.b, RANGECOLORPLUS.a)
         button.__RangeColorPlus_OutOfRange = true
     else
-        RestoreDefaultColor(button)
+        if button.__RangeColorPlus_OutOfRange then
+            RestoreDefaultColor(button)
+        end
         button.__RangeColorPlus_OutOfRange = false
     end
 end
 
 local function ReapplyIfNeeded(button)
-    if button and button.__RangeColorPlus_OutOfRange and button.icon then
+    if button and not button:IsForbidden() and button.__RangeColorPlus_OutOfRange and button.icon then
         button.icon:SetVertexColor(RANGECOLORPLUS.r, RANGECOLORPLUS.g, RANGECOLORPLUS.b, RANGECOLORPLUS.a)
     end
 end
@@ -30,8 +42,11 @@ local function UpdateActionButtonRange(button)
     if not button.action or button.action == 0 then return end
     if not button.icon then return end
 
-    local inRange = IsActionInRange(button.action)
-    ApplyColor(button, inRange == false)
+    local checkRange = C_ActionBar and C_ActionBar.IsActionInRange or IsActionInRange
+    if not checkRange then return end
+    local inRange = checkRange(button.action)
+    if issecretvalue and issecretvalue(inRange) then return end
+    ApplyColor(button, inRange == false or inRange == 0)
 end
 
 local hookedOnce = false
@@ -41,7 +56,8 @@ local function HookRangeUpdates()
     -- Dragonflight / 2.5.5 path
     if type(_G.ActionButton_UpdateRangeIndicator) == "function" then
         hooksecurefunc("ActionButton_UpdateRangeIndicator", function(self, checksRange, inRange)
-            if checksRange == false then
+            if issecretvalue and (issecretvalue(checksRange) or issecretvalue(inRange)) then return end
+            if not checksRange then
                 ApplyColor(self, false)
                 return
             end
@@ -49,7 +65,13 @@ local function HookRangeUpdates()
         end)
     else
         -- Classic fallback
-        hooksecurefunc("ActionButton_OnUpdate", UpdateActionButtonRange)
+        if type(ActionButton_OnUpdate) == "function" then
+            hooksecurefunc("ActionButton_OnUpdate", UpdateActionButtonRange)
+        end
+    end
+
+    if ActionBarActionButtonMixin and type(ActionBarActionButtonMixin.UpdateUsable) == "function" then
+        hooksecurefunc(ActionBarActionButtonMixin, "UpdateUsable", ReapplyIfNeeded)
     end
 
     -- Hook mouse leave per-button (NOT a global function)
@@ -61,7 +83,7 @@ local function HookRangeUpdates()
             _G["MultiBarRightButton" .. i],
             _G["MultiBarLeftButton" .. i]
         }
-        for _, b in ipairs(buttons) do
+        for _, b in pairs(buttons) do
             if b and b.HookScript then
                 b:HookScript("OnLeave", ReapplyIfNeeded)
             end
