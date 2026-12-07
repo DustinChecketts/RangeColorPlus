@@ -2,6 +2,26 @@ local ADDON_NAME, Addon = ...
 local activeButtons = setmetatable({}, { __mode = "k" })
 local defaults = { r = 0.85, g = 0, b = 0, a = 1 }
 
+-- Blizzard shares its range indicator with pet buttons. Only numeric
+-- player action slots qualify; explicitly exclude pet and stance templates.
+local function IsPlayerActionButton(button)
+    if not button or button:IsForbidden() or not button.icon then
+        return false
+    end
+    if button.PetActionButtonMixin_OnLoad or button.StanceButtonMixin_OnLoad then
+        return false
+    end
+    local name = button:GetName()
+    if name and (name:match("^PetActionButton") or name:match("^StanceButton") or name:match("^ShapeshiftButton")) then
+        return false
+    end
+    local action = button.action
+    if issecretvalue and issecretvalue(action) then
+        return false
+    end
+    return type(action) == "number" and action > 0
+end
+
 local function Clamp(value, fallback)
     return math.max(0, math.min(1, tonumber(value) or fallback))
 end
@@ -10,7 +30,7 @@ function Addon.SetColor(r, g, b, a)
     local db = RANGECOLORPLUS
     db.r, db.g, db.b, db.a = Clamp(r, defaults.r), Clamp(g, defaults.g), Clamp(b, defaults.b), Clamp(a, defaults.a)
     for button in pairs(activeButtons) do
-        if not button:IsForbidden() and button.icon then
+        if IsPlayerActionButton(button) then
             button.icon:SetVertexColor(db.r, db.g, db.b, db.a)
         end
     end
@@ -45,10 +65,7 @@ local function RestoreDefaultColor(button)
 end
 
 local function ApplyColor(button, outOfRange)
-    if not button or button:IsForbidden() then
-        return
-    end
-    if not button.icon then
+    if not IsPlayerActionButton(button) then
         return
     end
 
@@ -66,19 +83,13 @@ local function ApplyColor(button, outOfRange)
 end
 
 local function ReapplyIfNeeded(button)
-    if button and not button:IsForbidden() and button.__RangeColorPlus_OutOfRange and button.icon then
+    if IsPlayerActionButton(button) and button.__RangeColorPlus_OutOfRange then
         button.icon:SetVertexColor(RANGECOLORPLUS.r, RANGECOLORPLUS.g, RANGECOLORPLUS.b, RANGECOLORPLUS.a)
     end
 end
 
 local function UpdateActionButtonRange(button)
-    if not button or button:IsForbidden() then
-        return
-    end
-    if not button.action or button.action == 0 then
-        return
-    end
-    if not button.icon then
+    if not IsPlayerActionButton(button) then
         return
     end
 
@@ -102,9 +113,12 @@ local function HookRangeUpdates()
     -- Dragonflight / 2.5.5 path
     if type(_G.ActionButton_UpdateRangeIndicator) == "function" then
         hooksecurefunc("ActionButton_UpdateRangeIndicator", function(self, checksRange, inRange)
+            if not IsPlayerActionButton(self) then
+                return
+            end
             if issecretvalue and (issecretvalue(checksRange) or issecretvalue(inRange)) then
-        return
-    end
+                return
+            end
             if not checksRange then
                 ApplyColor(self, false)
                 return
@@ -129,7 +143,7 @@ local function HookRangeUpdates()
             _G["MultiBarBottomLeftButton" .. i],
             _G["MultiBarBottomRightButton" .. i],
             _G["MultiBarRightButton" .. i],
-            _G["MultiBarLeftButton" .. i]
+            _G["MultiBarLeftButton" .. i],
         }
         for _, b in pairs(buttons) do
             if b and b.HookScript then
