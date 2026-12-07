@@ -1,12 +1,40 @@
--- Use global saved variable from TOC file
-RANGECOLORPLUS = RANGECOLORPLUS or { r = 0.85, g = 0, b = 0, a = 1.0 }
+local ADDON_NAME, Addon = ...
+local activeButtons = setmetatable({}, { __mode = "k" })
+local defaults = { r = 0.85, g = 0, b = 0, a = 1 }
+
+local function Clamp(value, fallback)
+    return math.max(0, math.min(1, tonumber(value) or fallback))
+end
+
+function Addon.SetColor(r, g, b, a)
+    local db = RANGECOLORPLUS
+    db.r, db.g, db.b, db.a = Clamp(r, defaults.r), Clamp(g, defaults.g), Clamp(b, defaults.b), Clamp(a, defaults.a)
+    for button in pairs(activeButtons) do
+        if not button:IsForbidden() and button.icon then
+            button.icon:SetVertexColor(db.r, db.g, db.b, db.a)
+        end
+    end
+    if Addon.RefreshOptions then
+        Addon.RefreshOptions()
+    end
+end
+
+function Addon.ResetColor()
+    Addon.SetColor(defaults.r, defaults.g, defaults.b, defaults.a)
+end
 
 local function RestoreDefaultColor(button)
-    if not button or not button.icon then return end
+    if not button or not button.icon then
+        return
+    end
     local isUsable = C_ActionBar and C_ActionBar.IsUsableAction or IsUsableAction
-    if not isUsable or not button.action then return end
+    if not isUsable or not button.action then
+        return
+    end
     local usable, noMana = isUsable(button.action)
-    if issecretvalue and (issecretvalue(usable) or issecretvalue(noMana)) then return end
+    if issecretvalue and (issecretvalue(usable) or issecretvalue(noMana)) then
+        return
+    end
     if usable then
         button.icon:SetVertexColor(1, 1, 1, 1)
     elseif noMana then
@@ -17,17 +45,23 @@ local function RestoreDefaultColor(button)
 end
 
 local function ApplyColor(button, outOfRange)
-    if not button or button:IsForbidden() then return end
-    if not button.icon then return end
+    if not button or button:IsForbidden() then
+        return
+    end
+    if not button.icon then
+        return
+    end
 
     if outOfRange then
         button.icon:SetVertexColor(RANGECOLORPLUS.r, RANGECOLORPLUS.g, RANGECOLORPLUS.b, RANGECOLORPLUS.a)
         button.__RangeColorPlus_OutOfRange = true
+        activeButtons[button] = true
     else
         if button.__RangeColorPlus_OutOfRange then
             RestoreDefaultColor(button)
         end
         button.__RangeColorPlus_OutOfRange = false
+        activeButtons[button] = nil
     end
 end
 
@@ -38,25 +72,39 @@ local function ReapplyIfNeeded(button)
 end
 
 local function UpdateActionButtonRange(button)
-    if not button or button:IsForbidden() then return end
-    if not button.action or button.action == 0 then return end
-    if not button.icon then return end
+    if not button or button:IsForbidden() then
+        return
+    end
+    if not button.action or button.action == 0 then
+        return
+    end
+    if not button.icon then
+        return
+    end
 
     local checkRange = C_ActionBar and C_ActionBar.IsActionInRange or IsActionInRange
-    if not checkRange then return end
+    if not checkRange then
+        return
+    end
     local inRange = checkRange(button.action)
-    if issecretvalue and issecretvalue(inRange) then return end
+    if issecretvalue and issecretvalue(inRange) then
+        return
+    end
     ApplyColor(button, inRange == false or inRange == 0)
 end
 
 local hookedOnce = false
 local function HookRangeUpdates()
-    if hookedOnce then return end
+    if hookedOnce then
+        return
+    end
 
     -- Dragonflight / 2.5.5 path
     if type(_G.ActionButton_UpdateRangeIndicator) == "function" then
         hooksecurefunc("ActionButton_UpdateRangeIndicator", function(self, checksRange, inRange)
-            if issecretvalue and (issecretvalue(checksRange) or issecretvalue(inRange)) then return end
+            if issecretvalue and (issecretvalue(checksRange) or issecretvalue(inRange)) then
+        return
+    end
             if not checksRange then
                 ApplyColor(self, false)
                 return
@@ -95,33 +143,29 @@ end
 
 local frame = CreateFrame("Frame")
 frame:RegisterEvent("ADDON_LOADED")
-frame:RegisterEvent("PLAYER_LOGOUT")
 frame:RegisterEvent("PLAYER_LOGIN")
-
 frame:SetScript("OnEvent", function(self, event, arg1)
-    if event == "ADDON_LOADED" and arg1 == "RangeColorPlus" then
-        RANGECOLORPLUS = _G.RANGECOLORPLUS or { r = 0.85, g = 0, b = 0, a = 1.0 }
-    elseif event == "PLAYER_LOGOUT" then
-        _G.RANGECOLORPLUS = RANGECOLORPLUS
+    if event == "ADDON_LOADED" and arg1 == ADDON_NAME then
+        RANGECOLORPLUS = type(RANGECOLORPLUS) == "table" and RANGECOLORPLUS or {}
+        local db = RANGECOLORPLUS
+        Addon.SetColor(db.r, db.g, db.b, db.a)
+        self:UnregisterEvent("ADDON_LOADED")
     elseif event == "PLAYER_LOGIN" then
         HookRangeUpdates()
+        self:UnregisterEvent("PLAYER_LOGIN")
     end
 end)
 
--- Slash command to change color
 SLASH_RANGECOLORPLUS1 = "/rcp"
-SlashCmdList["RANGECOLORPLUS"] = function(msg)
-    local r, g, b, a = msg:match("(%d+)%s+(%d+)%s+(%d+)%s*(%d*%.?%d*)")
-    if r and g and b then
-        local rDec, gDec, bDec = tonumber(r) / 255, tonumber(g) / 255, tonumber(b) / 255
-        local aDec = tonumber(a) ~= nil and tonumber(a) or 1.0
-        RANGECOLORPLUS.r, RANGECOLORPLUS.g, RANGECOLORPLUS.b, RANGECOLORPLUS.a = rDec, gDec, bDec, aDec
-        print("RangeColorPlus color updated:", tonumber(r), tonumber(g), tonumber(b), aDec)
+SlashCmdList.RANGECOLORPLUS = function(msg)
+    if msg:match("^%s*$") then
+        Addon.OpenOptions()
+        return
     end
-
-    local rInt = math.floor(RANGECOLORPLUS.r * 255)
-    local gInt = math.floor(RANGECOLORPLUS.g * 255)
-    local bInt = math.floor(RANGECOLORPLUS.b * 255)
-    print("RangeColorPlus current color:", rInt, ",", gInt, ",", bInt, ",", RANGECOLORPLUS.a)
-    print("Update color with: /rcp <R> <G> <B> [A] (RGB 0-255, A 0.0-1.0)")
+    local r, g, b, a = msg:match("^%s*(%d+)%s+(%d+)%s+(%d+)%s*([%d%.]*)%s*$")
+    if r and g and b and (a == "" or tonumber(a)) then
+        Addon.SetColor(tonumber(r) / 255, tonumber(g) / 255, tonumber(b) / 255, tonumber(a) or 1)
+    else
+        print("RangeColorPlus: /rcp R G B [A] (RGB 0-255, A 0-1)")
+    end
 end

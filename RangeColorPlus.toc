@@ -3,7 +3,9 @@
 ## Author: StormtrooperTK421
 ## Version: 1.2.0
 ## Notes: Highlights out-of-range action buttons.
+## Category: Action Bars
 ## X-Curse-Project-ID: 1200727
 ## SavedVariablesPerCharacter: RANGECOLORPLUS
 
 RangeColorPlus.lua
+Options.lua

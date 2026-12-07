@@ -1,0 +1,17 @@
+package-as: RangeColorPlus
+
+manual-changelog:
+  filename: CHANGELOG.md
+  markup-type: markdown
+
+ignore:
+  - .github
+  - .gitignore
+  - ARCHITECTURE.md
+  - AGENTS.md
+  - .gitattributes
+  - standards
+  - Tests
+  - tests
+  - scripts
+  - stylua.toml
